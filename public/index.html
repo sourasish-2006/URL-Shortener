@@ -11,8 +11,10 @@
             display: flex;
             justify-content: center;
             align-items: center;
-            height: 100vh;
+            min-height: 100vh;
             margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
             color: #333;
         }
         .container {
@@ -21,45 +23,68 @@
             border-radius: 12px;
             box-shadow: 0 4px 15px rgba(0,0,0,0.1);
             width: 100%;
-            max-width: 450px;
+            max-width: 480px;
             text-align: center;
         }
         h1 {
             margin-top: 0;
             color: #2c3e50;
         }
+        h2 {
+            font-size: 18px;
+            margin: 0 0 12px;
+            color: #2c3e50;
+        }
         form {
             display: flex;
             flex-direction: column;
-            gap: 15px;
+            gap: 12px;
             margin-top: 20px;
         }
-        input[type="url"] {
+        .row {
+            display: flex;
+            gap: 10px;
+        }
+        .row input {
+            flex: 1;
+            min-width: 0;
+        }
+        input {
             padding: 12px;
             border: 1px solid #ccc;
             border-radius: 6px;
-            font-size: 16px;
+            font-size: 15px;
             outline: none;
             transition: border-color 0.3s;
+            box-sizing: border-box;
         }
-        input[type="url"]:focus {
+        input:focus {
             border-color: #3498db;
         }
         button {
-            padding: 12px;
+            padding: 12px 16px;
             background-color: #3498db;
             color: white;
             border: none;
             border-radius: 6px;
-            font-size: 16px;
+            font-size: 15px;
             cursor: pointer;
             transition: background-color 0.3s;
         }
         button:hover {
             background-color: #2980b9;
         }
+        .secondary-btn {
+            background-color: #1abc9c;
+            padding: 8px 14px;
+            font-size: 14px;
+            margin-top: 10px;
+        }
+        .secondary-btn:hover {
+            background-color: #16a085;
+        }
         #result {
-            margin-top: 25px;
+            margin-top: 20px;
             padding: 15px;
             background-color: #e8f8f5;
             border: 1px solid #1abc9c;
@@ -75,11 +100,35 @@
         #result a:hover {
             text-decoration: underline;
         }
+        .meta {
+            font-size: 13px;
+            color: #555;
+            margin-top: 8px;
+        }
         .error {
             color: #e74c3c;
             font-size: 14px;
             margin-top: 10px;
             display: none;
+        }
+        .divider {
+            border: 0;
+            border-top: 1px solid #eee;
+            margin: 28px 0;
+        }
+        #analyticsResult {
+            margin-top: 15px;
+            padding: 15px;
+            background-color: #f8f9fa;
+            border: 1px solid #dfe6e9;
+            border-radius: 6px;
+            display: none;
+            text-align: left;
+            font-size: 14px;
+            word-break: break-all;
+        }
+        #analyticsResult p {
+            margin: 6px 0;
         }
     </style>
 </head>
@@ -88,47 +137,89 @@
 <div class="container">
     <h1>Snip URL</h1>
     <p>Paste your long URL below to shorten it.</p>
-    
+
     <form id="urlForm">
         <input type="url" id="longUrl" placeholder="https://example.com" required>
+        <div class="row">
+            <input type="text" id="customAlias" placeholder="Custom alias (optional)" maxlength="32">
+            <input type="number" id="expiresInDays" placeholder="Expires (days)" min="1" max="365">
+        </div>
         <button type="submit">Shorten</button>
     </form>
-    
+
     <div id="error" class="error"></div>
-    
+
     <div id="result">
-        Your short URL: <br>
-        <a href="#" id="shortLink" target="_blank"></a>
+        Your short URL:<br>
+        <a href="#" id="shortLink" target="_blank" rel="noopener noreferrer"></a>
+        <div id="resultMeta" class="meta"></div>
+        <button type="button" id="copyBtn" class="secondary-btn">Copy</button>
+    </div>
+
+    <hr class="divider">
+
+    <h2>Link Analytics</h2>
+    <form id="analyticsForm">
+        <div class="row">
+            <input type="text" id="analyticsId" placeholder="Short ID or short URL" required>
+            <button type="submit">Check Stats</button>
+        </div>
+    </form>
+
+    <div id="analyticsError" class="error"></div>
+
+    <div id="analyticsResult">
+        <p><strong>Short ID:</strong> <span id="statId"></span></p>
+        <p><strong>Destination:</strong> <span id="statUrl"></span></p>
+        <p><strong>Total Clicks:</strong> <span id="statClicks"></span></p>
+        <p><strong>Created:</strong> <span id="statCreated"></span></p>
+        <p><strong>Expires:</strong> <span id="statExpires"></span></p>
     </div>
 </div>
 
 <script id="urlShortenerScript">
     document.getElementById('urlForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        
-        const urlInput = document.getElementById('longUrl').value;
+
+        const urlInput = document.getElementById('longUrl').value.trim();
+        const customAliasInput = document.getElementById('customAlias').value.trim();
+        const expiresInDaysInput = document.getElementById('expiresInDays').value.trim();
         const resultDiv = document.getElementById('result');
+        const resultMeta = document.getElementById('resultMeta');
         const shortLink = document.getElementById('shortLink');
         const errorDiv = document.getElementById('error');
-        
+        const copyBtn = document.getElementById('copyBtn');
+
         resultDiv.style.display = 'none';
         errorDiv.style.display = 'none';
-        
+        copyBtn.textContent = 'Copy';
+
+        const payload = { url: urlInput };
+        if (customAliasInput) {
+            payload.customAlias = customAliasInput;
+        }
+        if (expiresInDaysInput) {
+            payload.expiresInDays = Number(expiresInDaysInput);
+        }
+
         try {
             const response = await fetch('/url', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({ url: urlInput })
+                body: JSON.stringify(payload)
             });
-            
+
             const data = await response.json();
-            
+
             if (response.ok) {
                 const fullUrl = `${window.location.origin}/${data.id}`;
                 shortLink.href = fullUrl;
                 shortLink.textContent = fullUrl;
+                resultMeta.textContent = data.expiresAt
+                    ? `Expires: ${new Date(data.expiresAt).toLocaleString()}`
+                    : 'Expires: Never';
                 resultDiv.style.display = 'block';
             } else {
                 errorDiv.textContent = data.error || 'Something went wrong';
@@ -137,6 +228,69 @@
         } catch (err) {
             errorDiv.textContent = 'Failed to connect to the server.';
             errorDiv.style.display = 'block';
+        }
+    });
+
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+        const shortLink = document.getElementById('shortLink');
+        const copyBtn = document.getElementById('copyBtn');
+        try {
+            await navigator.clipboard.writeText(shortLink.href);
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => {
+                copyBtn.textContent = 'Copy';
+            }, 1500);
+        } catch {
+            copyBtn.textContent = 'Copy failed';
+        }
+    });
+
+    document.getElementById('analyticsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const rawInput = document.getElementById('analyticsId').value.trim();
+        const analyticsError = document.getElementById('analyticsError');
+        const analyticsResult = document.getElementById('analyticsResult');
+
+        analyticsError.style.display = 'none';
+        analyticsResult.style.display = 'none';
+
+        let id = rawInput;
+        try {
+            const parsed = new URL(rawInput);
+            id = parsed.pathname.split('/').filter(Boolean).pop() || '';
+        } catch {
+            id = rawInput.replace(/^\/+|\/+$/g, '');
+        }
+
+        if (!id) {
+            analyticsError.textContent = 'Please enter a valid short ID.';
+            analyticsError.style.display = 'block';
+            return;
+        }
+
+        try {
+            const response = await fetch(`/url/analytics/${encodeURIComponent(id)}`);
+            const data = await response.json();
+
+            if (response.ok) {
+                document.getElementById('statId').textContent = data.shortId;
+                document.getElementById('statUrl').textContent = data.redirectURL;
+                document.getElementById('statClicks').textContent = String(data.totalClicks);
+                document.getElementById('statCreated').textContent = data.createdAt
+                    ? new Date(data.createdAt).toLocaleString()
+                    : 'Unknown';
+                document.getElementById('statExpires').textContent = data.expiresAt
+                    ? new Date(data.expiresAt).toLocaleString()
+                    : 'Never';
+                analyticsResult.style.display = 'block';
+            } else {
+                analyticsError.textContent = data.error || 'Could not load analytics.';
+                analyticsError.style.display = 'block';
+            }
+        } catch {
+            analyticsError.textContent = 'Failed to connect to the server.';
+            analyticsError.style.display = 'block';
         }
     });
 </script>

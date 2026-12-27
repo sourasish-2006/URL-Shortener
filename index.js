@@ -23,7 +23,13 @@ app.use("/url", urlRoute);
 app.get("/:shortId", async (req, res) => {
     const shortId = req.params.shortId;
     const entry = await URL.findOneAndUpdate(
-        { shortId },
+        {
+            shortId,
+            $or: [
+                { expiresAt: null },
+                { expiresAt: { $gt: new Date() } },
+            ],
+        },
         {
             $push: {
                 visitHistory: { timestamp: Date.now() },
