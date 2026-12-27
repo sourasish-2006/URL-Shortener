@@ -1,15 +1,18 @@
 require("dotenv").config();
 const express = require("express");
+const helmet = require("helmet");
 const path = require("path");
 const { connectToMongoDB } = require("./connect");
 const urlRoute = require("./routes/url");
-const URL = require("./models/url");
+const UrlModel = require("./models/url");
+const Click = require("./models/click");
 
 const app = express();
 const PORT = process.env.PORT || 8001;
 const MONGO_URL = process.env.MONGO_URL;
 
 // Middleware
+app.use(helmet());
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, "public"))); // Serves our frontend
@@ -22,7 +25,7 @@ app.use("/url", urlRoute);
 // Redirection Route
 app.get("/:shortId", async (req, res) => {
     const shortId = req.params.shortId;
-    const entry = await URL.findOneAndUpdate(
+    const entry = await UrlModel.findOneAndUpdate(
         {
             shortId,
             $or: [
@@ -31,17 +34,25 @@ app.get("/:shortId", async (req, res) => {
             ],
         },
         {
-            $push: {
-                visitHistory: { timestamp: Date.now() },
-            },
+            $inc: { clickCount: 1 },
         }
     );
 
-    if (entry) {
-        res.redirect(entry.redirectURL);
-    } else {
-        res.status(404).json({ error: "URL not found" });
+    if (!entry) {
+        return res.status(404).json({ error: "URL not found" });
     }
+
+    try {
+        await Click.create({
+            shortId: entry.shortId,
+            referrer: req.get("referer")?.slice(0, 512) || null,
+            userAgent: req.get("user-agent")?.slice(0, 512) || null,
+        });
+    } catch (err) {
+        console.error("Failed to record click event:", err.message);
+    }
+
+    return res.redirect(entry.redirectURL);
 });
 
 // Global Error Handler (MUST be after all routes)

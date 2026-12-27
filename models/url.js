@@ -16,7 +16,10 @@ const urlSchema = new mongoose.Schema(
             type: String,
             required: true,
         },
-        visitHistory: [{ timestamp: { type: Number } }],
+        clickCount: {
+            type: Number,
+            default: 0,
+        },
     },
     { timestamps: true }
 );

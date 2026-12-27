@@ -1,5 +1,6 @@
-const crypto = require("crypto");
 const UrlModel = require("../models/url");
+const Click = require("../models/click");
+const { generateShortId } = require("../utils/shortId");
 
 const RESERVED_SLUGS = new Set(["url", "health", "favicon.ico", "api", "admin"]);
 const CUSTOM_ALIAS_REGEX = /^[a-zA-Z0-9_-]{3,32}$/;
@@ -47,7 +48,7 @@ async function handleGenerateShortURL(req, res) {
             await UrlModel.create({
                 shortId: alias,
                 redirectURL: cleanUrl,
-                visitHistory: [],
+                clickCount: 0,
                 expiresAt,
             });
             return res.status(201).json({ id: alias, expiresAt });
@@ -61,12 +62,12 @@ async function handleGenerateShortURL(req, res) {
 
     const MAX_RETRIES = 5;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-        const shortId = crypto.randomBytes(4).toString("hex");
+        const shortId = generateShortId(7);
         try {
             await UrlModel.create({
                 shortId,
                 redirectURL: cleanUrl,
-                visitHistory: [],
+                clickCount: 0,
                 expiresAt,
             });
             return res.status(201).json({ id: shortId, expiresAt });
@@ -83,13 +84,19 @@ async function handleGetAnalytics(req, res) {
     if (!entry) {
         return res.status(404).json({ error: "URL not found" });
     }
+    const recentClicks = await Click.find({ shortId: entry.shortId })
+        .sort({ timestamp: -1 })
+        .limit(50)
+        .select("-_id -__v")
+        .lean();
+
     return res.json({
         shortId: entry.shortId,
         redirectURL: entry.redirectURL,
-        totalClicks: entry.visitHistory.length,
+        totalClicks: entry.clickCount ?? 0,
         createdAt: entry.createdAt,
         expiresAt: entry.expiresAt,
-        visitHistory: entry.visitHistory,
+        recentClicks,
     });
 }
 
@@ -99,7 +106,7 @@ async function handleListURLs(req, res) {
     const skip = (page - 1) * limit;
 
     const [urls, total] = await Promise.all([
-        UrlModel.find({}, { visitHistory: 0 })
+        UrlModel.find({}, { __v: 0 })
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limit),
@@ -114,7 +121,12 @@ async function handleDeleteURL(req, res) {
     if (!deleted) {
         return res.status(404).json({ error: "URL not found" });
     }
-    return res.json({ message: "URL deleted", shortId: deleted.shortId });
+    const clickResult = await Click.deleteMany({ shortId: deleted.shortId });
+    return res.json({
+        message: "URL deleted",
+        shortId: deleted.shortId,
+        deletedClicks: clickResult.deletedCount,
+    });
 }
 
 function handleUrlHome(req, res) {
