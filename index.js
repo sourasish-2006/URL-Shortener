@@ -1,6 +1,7 @@
 require("dotenv").config();
 const express = require("express");
 const helmet = require("helmet");
+const mongoose = require("mongoose");
 const path = require("path");
 const { connectToMongoDB } = require("./connect");
 const urlRoute = require("./routes/url");
@@ -10,6 +11,10 @@ const Click = require("./models/click");
 const app = express();
 const PORT = process.env.PORT || 8001;
 const MONGO_URL = process.env.MONGO_URL;
+
+if (process.env.TRUST_PROXY === "1" || process.env.VERCEL === "1") {
+    app.set("trust proxy", 1);
+}
 
 // Middleware
 app.use(helmet());
@@ -72,10 +77,27 @@ async function startServer() {
     await connectToMongoDB(MONGO_URL);
     console.log("MongoDB Connected");
 
-    app.listen(PORT, () => console.log(`Server started at port: ${PORT}`));
+    const server = app.listen(PORT, () => console.log(`Server started at port: ${PORT}`));
+
+    const shutdown = async (signal) => {
+        console.log(`${signal} received. Shutting down gracefully...`);
+        server.close(async () => {
+            await mongoose.disconnect();
+            process.exit(0);
+        });
+    };
+
+    process.on("SIGINT", () => shutdown("SIGINT"));
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+    return server;
 }
 
-startServer().catch((err) => {
-    console.error("Failed to start server:", err.message);
-    process.exit(1);
-});
+if (require.main === module) {
+    startServer().catch((err) => {
+        console.error("Failed to start server:", err.message);
+        process.exit(1);
+    });
+}
+
+module.exports = { app, startServer };
